@@ -5,7 +5,7 @@ function networkRaster(result, name) {
 }
 
 export function checkIdentity(single, split) {
-  for (const name of ['first_map', 'changed_period', 'first_detail']) {
+  for (const name of ['first_map', 'changed_period', 'first_detail', 'union_open']) {
     const one = networkRaster(single, name);
     const other = networkRaster(split, name);
     const key = entry => entry.path;
@@ -18,4 +18,7 @@ export function checkIdentity(single, split) {
   const rawTile = 24 * 24 + 7;
   assert.ok(initial.every(packet => packet.body < rawTile), '粗尺度瓦片应使用紧凑的有损失为零编码');
   assert.ok(detailed.some(packet => packet.body === rawTile), '细看纹理应保留原始像素');
+  const joined = networkRaster(split, 'union_open');
+  assert.equal(joined.length, 4, '联合接边只允许两期四块细看瓦片');
+  assert.ok(joined.every(packet => packet.body === rawTile), '联合细看瓦片应保留原始像素');
 }

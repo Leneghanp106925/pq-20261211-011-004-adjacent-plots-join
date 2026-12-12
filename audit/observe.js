@@ -87,6 +87,7 @@ export async function startMeasure(context, page, files) {
 
 export function compareBuilds(single, split) {
   assert.deepEqual(single.business, split.business);
+  const byName = new Map(split.stages.map(stage => [stage.name, stage]));
   const [cold, change, detail, survey, queue, edition, final] = split.stages;
   const names = stage => stage.js.map(item => item.source);
   assert.deepEqual(names(cold), ['start.js']);
@@ -112,4 +113,34 @@ export function compareBuilds(single, split) {
   assert.deepEqual(names(edition), ['atlas.js']);
   assert.equal(final.js.length, 0);
   assert.ok(single.stages.slice(1).every(item => item.js.length === 0));
+
+  // 联合范围：从区域图打开至核对接边证据，只取两期共四块细看瓦片
+  const opened = byName.get('union_open');
+  assert.ok(opened, '缺少联合范围接边阶段');
+  assert.deepEqual(opened.rasters.map(item => item.path).sort(), [
+    '/api/raster/detail/early/1/1', '/api/raster/detail/early/2/1',
+    '/api/raster/detail/late/1/1', '/api/raster/detail/late/2/1',
+  ]);
+  assert.ok(opened.rasters.every(item => item.path.includes('/detail/')));
+  // union.js 在登记阶段首次按访问加载，打开接边时不再重复拉取脚本
+  const registered = byName.get('union_registered');
+  assert.deepEqual(registered.js.map(item => item.source), ['union.js']);
+  assert.deepEqual(opened.js, []);
+  // 拆包阶段实际新增脚本和瓦片合计不超过 13,500 字节
+  const addedBytes = registered.js.reduce((sum, item) => sum + item.body, 0)
+    + opened.rasters.reduce((sum, item) => sum + item.body, 0);
+  assert.ok(addedBytes <= 13500, '联合范围新增脚本与瓦片超出预算：' + addedBytes);
+  // 登记与确认阶段不得拉取区域概览或成员之外的瓦片，只允许本联合的四块细看
+  const memberTiles = opened.rasters.map(item => item.path).sort();
+  for (const name of ['union_registered', 'union_stale', 'union_confirmed', 'union_archived']) {
+    const stage = byName.get(name);
+    assert.ok(stage, '缺少联合阶段 ' + name);
+    assert.ok(stage.rasters.every(item => item.path.includes('/detail/')), name + ' 不应请求概览瓦片');
+    assert.ok(stage.rasters.every(item => memberTiles.includes(item.path)),
+      name + ' 请求了联合范围之外的瓦片');
+  }
+  // 两个构建看到的接边来路与历史一致（business 已整体深比较），且联合阶段资源构成相同
+  const singleOpened = new Map(single.stages.map(stage => [stage.name, stage])).get('union_open');
+  assert.deepEqual(singleOpened.rasters.map(item => item.path).sort(),
+    opened.rasters.map(item => item.path).sort());
 }

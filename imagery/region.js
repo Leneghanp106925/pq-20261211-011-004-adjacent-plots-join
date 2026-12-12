@@ -17,6 +17,10 @@ export function cell(x, y) {
   return Object.values(plots).find(plot => plot.x === x && plot.y === y);
 }
 
+export function adjacent(left, right) {
+  return Math.abs(left.x - right.x) + Math.abs(left.y - right.y) === 1;
+}
+
 export function catalog() {
   return {
     width: across, tileWidth,

@@ -2,6 +2,7 @@ import {plots} from '../imagery/region.js';
 import {judge, outcomes} from '../assessment/explain.js';
 import {demand, item, word} from '../assessment/input.js';
 import {currentReview, currentVisit, stage} from '../survey/records.js';
+import {freezeUnion} from '../survey/union.js';
 
 export function selectedPlot(state, id) {
   const shape = item(plots, id, '图斑');
@@ -26,6 +27,7 @@ export function summary(state) {
 
 function freeze(state, ids) {
   return ids.map(id => {
+    if (state.unions && Object.hasOwn(state.unions, id)) return freezeUnion(state, id);
     const {review, shape, observation, evaluation} = selectedPlot(state, id);
     demand(review, 'missing_review', '存在尚未完成判读的图斑', 409, {plot: id});
     return {id, label: shape.label, x: shape.x, y: shape.y, review, observation, evaluation};
@@ -39,7 +41,9 @@ export function issue(state, input, at) {
   demand(Array.isArray(ids) && ids.length && new Set(ids).size === ids.length,
     'invalid_selection', '须选择不同的、已判读的图斑');
   const rows = freeze(state, [...ids].sort());
-  const signature = rows.map(row => row.id + ':' + row.review.revision).join('|');
+  const signature = rows.map(row => row.kind === 'union'
+    ? row.id + ':U:' + row.review.at
+    : row.id + ':' + row.review.revision).join('|');
   demand(!Object.values(state.editions).some(row => row.signature === signature),
     'already_issued', '这批图斑的这些判读记录已签发', 409);
   const id = 'A-' + String(state.nextEdition++).padStart(3, '0');
@@ -67,7 +71,11 @@ export function report(data) {
   return [
     ['成果编号', '图斑', '判读结果', '观测日', '判读记录', '说明'],
     ...data.rows.map(row => [data.id, row.label, outcomes[row.review.result],
-      row.observation.day, row.review.revision, row.review.explanation]),
+      row.kind === 'union'
+        ? row.members.map(member => member.day ?? '缺测').join('/')
+        : row.observation.day,
+      row.kind === 'union' ? '联合确认 ' + row.review.at.slice(0, 10) : row.review.revision,
+      row.review.explanation]),
   ].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
 }
 
@@ -78,7 +86,15 @@ export function difference(left, right) {
   const removed = left.rows.filter(row => !after.has(row.id)).map(row => row.id);
   const updated = right.rows.flatMap(row => {
     const previous = before.get(row.id);
-    if (!previous || previous.review.revision === row.review.revision) return [];
+    if (!previous) return [];
+    if (row.kind === 'union') {
+      const revision = record => record.members.map(member => member.id + ':' + member.revision).join('|');
+      if (previous.review.result === row.review.result && revision(previous) === revision(row)) return [];
+      const days = record => Math.min(...record.members.map(member => member.day ?? Infinity));
+      return [{id: row.id, label: row.label, old: previous.review.result, current: row.review.result,
+        first: days(previous), last: days(row)}];
+    }
+    if (previous.review.revision === row.review.revision) return [];
     return [{id: row.id, label: row.label, old: previous.review.result, current: row.review.result,
       first: previous.observation.day, last: row.observation.day}];
   });

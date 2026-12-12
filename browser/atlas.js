@@ -1,16 +1,20 @@
 import {action, e, field, form, section, select, table, text} from './dom.js';
-import {evidence} from './edition-plot.js';
+import {evidence, unionEvidence} from './edition-plot.js';
 import {fetchView} from './read.js';
 
 function issue(board, send) {
   const available = board.summary.filter(item => item.result);
+  const unions = (board.unions ?? []).filter(item => item.result);
   if (!available.length) return e('p', {}, '暂无可签发图斑');
   return form('签发成果', (values, data) => send('issue', {
     heading: values.heading, author: values.author,
     plots: new FormData(data).getAll('plots'),
   }), [
-    e('fieldset', {}, e('legend', {}, '选择已判读图斑'), available.map(item =>
-      field(board.plots.find(plot => plot.id === item.id).label,
+    e('fieldset', {}, e('legend', {}, '选择已判读图斑或已确认联合范围'),
+      available.map(item =>
+        field(board.plots.find(plot => plot.id === item.id).label,
+          e('input', {name: 'plots', value: item.id, type: 'checkbox'}))),
+      unions.map(item => field('联合：' + item.name,
         e('input', {name: 'plots', value: item.id, type: 'checkbox'})))),
     text('成果标题', 'heading', {maxlength: 72}),
     text('发布岗位', 'author', {maxlength: 40}),
@@ -23,8 +27,13 @@ function show(data, board, go) {
     e('p', {}, '图斑 ' + data.counts.plots + ' · 直接观察 ' + data.counts.directObservations +
       ' · 待核信号 ' + data.counts.unresolved),
     table('已签发图斑', ['图斑', '观察日', '判读', '证据'], data.rows.map(row => [
-      row.label, row.observation.day, board.outcomes[row.review.result],
-      action('查看 ' + row.label + ' 原证据', () => go({view: 'atlas', edition: data.id, plot: row.id})),
+      row.label, row.kind === 'union'
+        ? row.members.map(member => member.day ?? '缺测').join('/')
+        : row.observation.day,
+      board.outcomes[row.review.result],
+      row.kind === 'union'
+        ? action('查看 ' + row.label + ' 联合来路', () => go({view: 'atlas', edition: data.id, union: row.id}))
+        : action('查看 ' + row.label + ' 原证据', () => go({view: 'atlas', edition: data.id, plot: row.id})),
     ])),
     e('a', {href: '/api/editions/' + data.id + '.csv'}, '下载 ' + data.id + ' CSV'),
     action('返回成果列表', () => go({view: 'atlas'})));
@@ -36,7 +45,8 @@ function diff(data, board, go) {
     e('p', {}, '新增 ' + (data.added.map(name).join('、') || '无')),
     e('p', {}, '移出 ' + (data.removed.map(name).join('、') || '无')),
     table('重新判读图斑', ['图斑', '原判读', '现判读', '现场记录日期'], data.updated.map(item =>
-      [item.label, board.outcomes[item.old], board.outcomes[item.current], item.first + ' → ' + item.last])),
+      [item.label, board.outcomes[item.old], board.outcomes[item.current],
+        (item.first === Infinity ? '—' : item.first) + ' → ' + (item.last === Infinity ? '—' : item.last)])),
     action('返回成果列表', () => go({view: 'atlas'})));
 }
 
@@ -45,6 +55,10 @@ export async function render({board, selected, signal, send, go}) {
   if (selected.plot) {
     const found = await fetchView('/api/editions/' + selected.edition + '/plots/' + selected.plot, signal, context);
     return evidence(found, board, go);
+  }
+  if (selected.union) {
+    const found = await fetchView('/api/editions/' + selected.edition + '/unions/' + selected.union, signal, context);
+    return unionEvidence(found, board, go);
   }
   if (selected.edition) return show(await fetchView('/api/editions/' + selected.edition, signal, context), board, go);
   if (selected.pair) return diff(await fetchView('/api/changes', signal, {...context, ...selected.pair}), board, go);

@@ -6,19 +6,20 @@ import {compile, readProfile} from '../audit/compile.js';
 import {checkIdentity} from '../audit/packet-audit.js';
 import {temporary} from './helpers.js';
 
-test('双构建使用同一入口以及四个真正按访问加载的面板', async t => {
+test('双构建使用同一入口以及五个真正按访问加载的面板', async t => {
   const target = await temporary(t);
   const builds = await compile(target);
   assert.deepEqual(await readProfile(target), builds);
   assert.equal(builds.single.length, 1);
-  assert.equal(builds.split.length, 5);
+  assert.equal(builds.split.length, 6);
   const base = builds.split.find(row => row.entry);
   assert.equal(base.file, 'start.js');
   assert.equal(base.dependencies.length, 0);
-  assert.equal(base.deferred.length, 4);
+  assert.equal(base.deferred.length, 5);
   assert.ok(base.size < builds.single[0].size * .8);
   const features = builds.split.filter(row => row.lazy);
-  assert.deepEqual(features.map(item => item.source).sort(), ['atlas.js', 'detail.js', 'queue.js', 'survey.js']);
+  assert.deepEqual(features.map(item => item.source).sort(),
+    ['atlas.js', 'detail.js', 'queue.js', 'survey.js', 'union.js']);
   assert.deepEqual(features.map(item => item.file).sort(), [...base.deferred].sort());
   assert.ok(features.every(row => row.file.startsWith('chunks/')));
   const index = await readFile(join(target, 'split', 'index.html'), 'utf8');
@@ -39,10 +40,15 @@ test('大小相同的构建改动也会被清单核验拒绝', async t => {
 });
 
 test('验收报告对照不同构建资源身份，次序不同但正文口径须不变', () => {
+  const rawTile = 24 * 24 + 7;
   const data = {stages: [
     {name: 'first_map', rasters: [{path: '/t/0', body: 280}, {path: '/t/1', body: 230}]},
     {name: 'changed_period', rasters: [{path: '/t/2', body: 240}]},
-    {name: 'first_detail', rasters: [{path: '/t/3', body: 583}]},
+    {name: 'first_detail', rasters: [{path: '/t/3', body: rawTile}]},
+    {name: 'union_open', rasters: [
+      {path: '/u/0', body: rawTile}, {path: '/u/1', body: rawTile},
+      {path: '/u/2', body: rawTile}, {path: '/u/3', body: rawTile},
+    ]},
   ]};
   const other = structuredClone(data);
   other.stages[0].rasters.reverse();
@@ -51,4 +57,8 @@ test('验收报告对照不同构建资源身份，次序不同但正文口径�
   assert.throws(() => checkIdentity(data, other), /正文不一致/u);
   data.stages[0].rasters[1].body = 583;
   assert.throws(() => checkIdentity(data, data), /粗尺度/u);
+  const short = structuredClone(data);
+  short.stages[3].rasters.pop();
+  assert.equal(short.stages.find(s => s.name === 'union_open').rasters.length, 3);
+  assert.throws(() => checkIdentity(short, data), /正文不一致/u);
 });

@@ -12,6 +12,11 @@ export async function scene({board, period, signal, go}) {
   compare.querySelector('select').addEventListener('change', event => go({view: 'map', period: event.target.value}));
   return section('区域图斑', compare,
     e('figure', {}, map, e('figcaption', {}, '区域影像以四乘四网格显示')),
+    board.unions?.length > 0 && e('div', {}, e('h3', {}, '联合范围'),
+      e('ul', {class: 'plots'}, board.unions.map(union => e('li', {class: 'card'},
+        e('div', {}, e('h3', {}, union.name),
+          e('p', {}, union.stage + (union.result ? ' · ' + board.outcomes[union.result] : ''))),
+        action('打开 ' + union.name, () => go({view: 'union', id: union.id})))))),
     e('ul', {class: 'plots'}, board.plots.map(plot => {
       const found = board.summary.find(item => item.id === plot.id);
       return e('li', {class: 'card'}, e('div', {}, e('h3', {}, caption(plot)),

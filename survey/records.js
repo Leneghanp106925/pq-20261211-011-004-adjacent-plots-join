@@ -7,7 +7,7 @@ const directions = ['loss', 'gain', 'stable'];
 
 export function blank() {
   return {
-    sequence: 0, nextEdition: 1, editions: {},
+    sequence: 0, nextEdition: 1, editions: {}, nextUnion: 1, unions: {},
     plots: Object.fromEntries(Object.keys(plots).map(id => [id, {
       revision: 0, visits: [], review: null, history: [],
     }])),

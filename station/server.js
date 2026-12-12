@@ -3,13 +3,14 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {extname, join} from 'node:path';
 import {demand, Rejection} from '../assessment/input.js';
-import {archivedPlot, counts} from '../edition/provenance.js';
+import {archivedPlot, archivedUnion, counts} from '../edition/provenance.js';
 import {triage} from '../survey/queue.js';
 import {outcomes, guidance} from '../assessment/explain.js';
 import {catalog, tileWidth} from '../imagery/region.js';
 import {imageTile} from '../imagery/pixels.js';
 import {encode} from '../imagery/codec.js';
 import {difference, edition, recently, report, selectedPlot, summary} from '../edition/atlas.js';
+import {selectedUnion, unionSummary} from '../survey/union.js';
 
 const media = {
   '.js': 'text/javascript; charset=utf-8',
@@ -73,13 +74,20 @@ function readService(request, response, url, store) {
   if (match) return tile(response, request, match);
   const current = store.read(sequence(searchParams));
   if (pathname === '/api/board') return json(response, 200,
-    {sequence: current.sequence, ...catalog(), summary: summary(current), outcomes, guidance});
+    {sequence: current.sequence, ...catalog(), summary: summary(current),
+      unions: unionSummary(current), outcomes, guidance});
   if (pathname === '/api/queue') return json(response, 200, triage(current));
   if (pathname === '/api/editions') return json(response, 200, recently(current));
   if (pathname === '/api/changes') return json(response, 200,
     difference(edition(current, searchParams.get('from')), edition(current, searchParams.get('to'))));
+  const union = pathname.match(/^\/api\/union\/(U-\d{3})$/u);
+  if (union) return json(response, 200, {sequence: current.sequence, ...selectedUnion(current, union[1])});
   const plot = pathname.match(/^\/api\/plot\/([a-z]+)$/u);
   if (plot) return json(response, 200, {sequence: current.sequence, ...selectedPlot(current, plot[1])});
+  const archivedUnionRoute = pathname.match(/^\/api\/editions\/(A-\d+)\/unions\/(U-\d{3})$/u);
+  if (archivedUnionRoute) {
+    return json(response, 200, archivedUnion(current, archivedUnionRoute[1], archivedUnionRoute[2]));
+  }
   const archived = pathname.match(/^\/api\/editions\/(A-\d+)\/plots\/([a-z]+)$/u);
   if (archived) return json(response, 200, archivedPlot(current, archived[1], archived[2]));
   const publicId = pathname.match(/^\/api\/editions\/(A-\d+)(\.csv)?$/u);

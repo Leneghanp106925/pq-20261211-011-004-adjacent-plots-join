@@ -16,3 +16,17 @@ export function evidence(data, board, go) {
       : e('p', {}, '暂无新地面记录'),
     action('返回成果', () => go({view: 'atlas', edition: data.id})));
 }
+
+export function unionEvidence(data, board, go) {
+  const {row, members} = data;
+  return section(data.id + ' · ' + row.label,
+    e('p', {}, '签发工作版 ' + data.basedOn + ' · 联合结论 ' + board.outcomes[row.review.result]),
+    e('p', {}, row.review.explanation),
+    table('联合范围内两块来源', ['图斑', '签发时观测日', '判读', '之后的地面记录'], members.map(member => [
+      member.id, member.day ?? '缺测', board.outcomes[member.result],
+      member.observationsAfter.length
+        ? member.observationsAfter.map(item => '第' + item.day + '日').join('、')
+        : '无',
+    ])),
+    action('返回成果', () => go({view: 'atlas', edition: data.id})));
+}

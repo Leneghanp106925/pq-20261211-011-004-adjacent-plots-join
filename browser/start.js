@@ -7,6 +7,7 @@ const modules = {
   survey: () => import('./survey.js'),
   queue: () => import('./queue.js'),
   atlas: () => import('./atlas.js'),
+  union: () => import('./union.js'),
 };
 
 const root = document.getElementById('app');
@@ -17,6 +18,7 @@ const retry = action('重试原操作', () => apply(pending), {hidden: true});
 const refresh = action('刷新工作版', () => initialize());
 root.append(e('header', {}, e('div', {}, e('h1', {}, '流域观测判读台'), current),
   e('nav', {'aria-label': '工作区域'}, action('区域图斑', () => go({view: 'map'})),
+    action('联合范围', () => go({view: 'union'})),
     action('判读待办', () => go({view: 'queue'})), action('成果签发', () => go({view: 'atlas'})), refresh)),
   e('div', {class: 'status'}, status, retry), main);
 

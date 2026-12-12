@@ -49,6 +49,12 @@ try {
     browser: browser.version(), viewport: device.viewport, network, rate,
     modes: [single, split].map(({mode, stages, coverage}) => ({mode, stages, coverage})),
     business: {diff: split.business.diff, first: split.business.first, last: split.business.last,
+      union: {
+        sources: split.business.union.registered.members.map(member => [member.id, member.sources]),
+        verdict: split.business.union.confirmed.review.result,
+        staleStage: split.business.union.stale.members.find(member => member.id === 'reeds').stage,
+        archived: split.business.union.archived.row.members.map(member => member.id),
+      },
       recordedVisits: split.business.observation.visits.length},
   }, null, 2));
 } finally {

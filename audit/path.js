@@ -45,10 +45,10 @@ async function review(page, result, note) {
   await page.getByText('本版判读已登记 · ' + note, {exact: true}).waitFor();
 }
 
-async function issue(page, title, id) {
+async function issue(page, title, id, plotName = '梯田北缘') {
   await button(page, '成果签发').click();
   await heading(page, '成果签发').waitFor();
-  await page.getByRole('checkbox', {name: '梯田北缘', exact: true}).check();
+  await page.getByRole('checkbox', {name: plotName, exact: true}).check();
   await field(page, '成果标题').fill(title);
   await field(page, '发布岗位').fill('区域审读岗');
   await button(page, '签发成果').click();
@@ -128,5 +128,88 @@ export async function inspectWatershed(page, measure) {
   await measure('archived_edition');
   const observation = await read(page, '/api/plot/terrace');
   assert.equal(observation.visits.length, 2);
-  return {first, last, diff, old, observation, archive};
+  const union = await inspectUnion(page, measure, read);
+  return {first, last, diff, old, observation, archive, union};
+}
+
+async function inspectUnion(page, measure, read) {
+  // 芦苇浅滩补一份已签发成果，保证两块各有原编号成果
+  await button(page, '区域图斑').click();
+  await button(page, '打开 芦苇浅滩').click();
+  await button(page, '填写地面记录及判读').click();
+  await writeVisit(page, 7, 'gain', 'direct', '芦苇侧现场核验');
+  await review(page, 'gain', '芦苇恢复信号确认');
+  await issue(page, '芦苇浅滩成果', 'A-003', '芦苇浅滩');
+  await measure('reeds_edition');
+
+  // 从工作台正式登记联合范围
+  await button(page, '联合范围').click();
+  await heading(page, '登记联合范围').waitFor();
+  await field(page, '联合范围名称').fill('梯田芦苇联合范围');
+  await button(page, '正式登记联合范围').click();
+  await page.getByRole('row').filter({hasText: '梯田芦苇联合范围'}).waitFor();
+  const registered = await read(page, '/api/union/U-001');
+  assert.deepEqual(registered.members.map(member => [member.id, member.sources]),
+    [['terrace', ['A-002', 'A-001']], ['reeds', ['A-003']]]);
+  await measure('union_registered');
+
+  // 手机从区域图打开联合范围，至能核对接边证据：仅两期四块细看瓦片
+  await button(page, '区域图斑').click();
+  await heading(page, '区域图斑').waitFor();
+  await page.getByRole('img', {name: '区域影像 期初'}).waitFor();
+  await measure('union_map_ready');
+  await button(page, '打开 梯田芦苇联合范围').click();
+  await heading(page, '梯田芦苇联合范围 · 联合范围').waitFor();
+  await page.getByRole('table', {name: '接边逐格对照（共享边两侧像素）'}).waitFor();
+  const seam = await page.getByRole('table', {name: '接边逐格对照（共享边两侧像素）'}).innerText();
+  assert.match(seam, /无法对照/u);
+  await page.getByRole('img', {name: '接边细看 期初'}).waitFor();
+  await page.getByRole('img', {name: '接边细看 期末'}).waitFor();
+  await measure('union_open');
+  const view = await read(page, '/api/union/U-001');
+  assert.equal(view.verdict, 'unresolved');
+
+  // 待重判边明确标出：芦苇新增一笔未处理地面观察
+  await button(page, '办理 芦苇浅滩').click();
+  await writeVisit(page, 9, 'gain', 'direct', '芦苇侧未处理的新观察');
+  await button(page, '联合范围').click();
+  await button(page, '查看 梯田芦苇联合范围').click();
+  await page.getByText('有待重判边尚未完成判读，联合结论暂不能确认').waitFor();
+  const stale = await read(page, '/api/union/U-001');
+  assert.equal(stale.review, null);
+  assert.equal(stale.members.find(member => member.id === 'reeds').stage, '待重判');
+  await measure('union_stale');
+
+  // 完成芦苇重判并确认联合结论，再签发可追到两份来源的联合成果
+  await button(page, '办理 芦苇浅滩').click();
+  await review(page, 'gain', '芦苇新观察后复核');
+  await button(page, '联合范围').click();
+  await button(page, '查看 梯田芦苇联合范围').click();
+  await field(page, '确认人').fill('联合判读席');
+  await field(page, '联合判读说明').fill('接边联合结论确认');
+  await button(page, '确认联合结论').click();
+  await page.getByText('联合结论已确认').waitFor();
+  const confirmed = await read(page, '/api/union/U-001');
+  assert.equal(confirmed.review.result, 'unresolved');
+  await measure('union_confirmed');
+
+  await button(page, '成果签发').click();
+  await page.getByRole('checkbox', {name: '联合：梯田芦苇联合范围', exact: true}).check();
+  await field(page, '成果标题').fill('联合接边成果');
+  await field(page, '发布岗位').fill('联合签发岗');
+  await button(page, '签发成果').click();
+  await heading(page, 'A-004 · 联合接边成果').waitFor();
+  await button(page, '查看 梯田芦苇联合范围 联合来路').click();
+  await heading(page, 'A-004 · 梯田芦苇联合范围').waitFor();
+  const archived = await read(page, '/api/editions/A-004/unions/U-001');
+  assert.deepEqual(archived.row.members.map(member => member.id), ['reeds', 'terrace']);
+  assert.deepEqual(archived.members.map(member => [member.id, member.day, member.observationsAfter.length]),
+    [['reeds', 9, 0], ['terrace', 5, 0]]);
+  await measure('union_archived');
+  // 两份旧成果仍按原编号提供当时范围与结论
+  const oldTerrace = await read(page, '/api/editions/A-001');
+  const oldReeds = await read(page, '/api/editions/A-003');
+  assert.equal(oldTerrace.rows[0].id, 'terrace');
+  assert.equal(oldReeds.rows[0].id, 'reeds');
+  return {registered, view, stale, confirmed, archived};
 }

@@ -1,6 +1,7 @@
 import {plots} from '../imagery/region.js';
 import {judge} from '../assessment/explain.js';
 import {currentReview, currentVisit} from '../survey/records.js';
+import {verifyUnions} from '../survey/union.js';
 
 function invariant(value, id, label) {
   if (!value) throw new Error(id + ' 的' + label + '与观测记录不一致');
@@ -26,12 +27,20 @@ function verifyPlot(id, data) {
 
 export function verify(state) {
   for (const [id, plot] of Object.entries(state.plots)) verifyPlot(id, plot);
+  verifyUnions(state);
   const seen = new Set();
   for (const [id, record] of Object.entries(state.editions)) {
     invariant(id === record.id && record.basedOn <= state.sequence, id, '签发凭证');
     invariant(!seen.has(record.signature), id, '成果重复签发');
     seen.add(record.signature);
     for (const row of record.rows) {
+      if (row.kind === 'union') {
+        const union = state.unions[row.id];
+        invariant(union, id, '联合签发证据');
+        invariant(row.members.every(member => state.plots[member.id]), id, '联合成员证据');
+        invariant(row.review.at <= union.history.at(-1).at, id, '联合签发时间');
+        continue;
+      }
       const stored = state.plots[row.id]?.visits[row.review.revision - 1];
       invariant(stored?.id === row.observation.id && stored?.day === row.observation.day, id, '现场证据');
       const evidence = judge(plots[row.id], row.observation);
